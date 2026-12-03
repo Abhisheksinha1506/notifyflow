@@ -1,0 +1,280 @@
+services:
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: notif-kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    container_name: notif-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mongo:
+    image: mongo:7
+    container_name: notif-mongo
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: notifications
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: notif-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: notif
+      POSTGRES_PASSWORD: notif
+      POSTGRES_DB: notif
+    volumes:
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notif -d notif"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # ---------- Application services ----------
+  # Run on the host instead with:  uvicorn services.ingestion.main:app --port 8000
+  # The compose app services use in-network DNS names (kafka, redis, mongo, postgres).
+
+  ingestion:
+    build: .
+    container_name: notif-ingestion
+    command: uvicorn services.ingestion.main:app --host 0.0.0.0 --port 8000
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      REDIS_URL: redis://redis:6379/0
+      MONGO_URI: mongodb://mongo:27017
+      POSTGRES_DSN: postgresql://notif:notif@postgres:5432/notif
+      INGESTION_URL: http://ingestion:8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  worker-email:
+    build: .
+    container_name: notif-worker-email
+    command: python -m services.worker.main
+    env_file: .env
+    environment:
+      CHANNEL: EMAIL
+      KAFKA_BOOTSTRAP: kafka:9092
+      REDIS_URL: redis://redis:6379/0
+      MONGO_URI: mongodb://mongo:27017
+      POSTGRES_DSN: postgresql://notif:notif@postgres:5432/notif
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  worker-sms:
+    build: .
+    container_name: notif-worker-sms
+    command: python -m services.worker.main
+    env_file: .env
+    environment:
+      CHANNEL: SMS
+      KAFKA_BOOTSTRAP: kafka:9092
+      REDIS_URL: redis://redis:6379/0
+      MONGO_URI: mongodb://mongo:27017
+      POSTGRES_DSN: postgresql://notif:notif@postgres:5432/notif
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  worker-push:
+    build: .
+    container_name: notif-worker-push
+    command: python -m services.worker.main
+    env_file: .env
+    environment:
+      CHANNEL: PUSH
+      KAFKA_BOOTSTRAP: kafka:9092
+      REDIS_URL: redis://redis:6379/0
+      MONGO_URI: mongodb://mongo:27017
+      POSTGRES_DSN: postgresql://notif:notif@postgres:5432/notif
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  worker-inapp:
+    build: .
+    container_name: notif-worker-inapp
+    command: python -m services.inapp_worker.main
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      REDIS_URL: redis://redis:6379/0
+      MONGO_URI: mongodb://mongo:27017
+      GATEWAY_ID: gw-1
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+
+  orchestrator:
+    build: .
+    container_name: notif-orchestrator
+    command: python -m services.orchestrator.main
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      REDIS_URL: redis://redis:6379/0
+      MONGO_URI: mongodb://mongo:27017
+      POSTGRES_DSN: postgresql://notif:notif@postgres:5432/notif
+      WATERFALL_ESCALATION_S: "20"   # demo-friendly; production ~300-900
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  retry-forwarder:
+    build: .
+    container_name: notif-retry-forwarder
+    command: python -m services.retry_forwarder.main
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      REDIS_URL: redis://redis:6379/0
+      MONGO_URI: mongodb://mongo:27017
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  webhook:
+    build: .
+    container_name: notif-webhook
+    command: uvicorn services.webhook.main:app --host 0.0.0.0 --port 8001
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      REDIS_URL: redis://redis:6379/0
+      MONGO_URI: mongodb://mongo:27017
+    ports:
+      - "8001:8001"
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  lifecycle:
+    build: .
+    container_name: notif-lifecycle
+    command: python -m services.lifecycle.main
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      REDIS_URL: redis://redis:6379/0
+      MONGO_URI: mongodb://mongo:27017
+      POSTGRES_DSN: postgresql://notif:notif@postgres:5432/notif
+    depends_on:
+      kafka:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+
+  ws-gateway:
+    build: .
+    container_name: notif-ws-gateway
+    command: uvicorn services.ws_gateway.main:app --host 0.0.0.0 --port 8002
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      REDIS_URL: redis://redis:6379/0
+      MONGO_URI: mongodb://mongo:27017
+      GATEWAY_ID: gw-1
+      WS_CONN_TTL_S: "300"
+    ports:
+      - "8002:8002"
+    depends_on:
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+
+  scheduler:
+    build: .
+    container_name: notif-scheduler
+    command: python -m services.scheduler.main
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      REDIS_URL: redis://redis:6379/0
+      MONGO_URI: mongodb://mongo:27017
+      POSTGRES_DSN: postgresql://notif:notif@postgres:5432/notif
+      INGESTION_URL: http://ingestion:8000
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      ingestion:
+        condition: service_started
