@@ -206,9 +206,46 @@ curl -X POST localhost:8001/webhooks/v1/providers/resend \
 
 ## Configuration
 
-All via env (`.env`): `PROVIDER_MODE=mock|http` (mock = simulated vendors, no
-credentials needed), provider base URLs/keys, `PROVIDER_RATE_PER_MIN`,
-`MAX_RETRIES`, cache TTLs, `WEBHOOK_SECRET`, `SERVICE_TOKEN`.
+Copy [`.env.example`](.env.example) to `.env` and adjust as needed (defaults work out of the box with `docker-compose.yml`):
+
+| Variable | Default / Example | Description |
+| :--- | :--- | :--- |
+| `KAFKA_BOOTSTRAP` | `localhost:9092` | Kafka bootstrap servers |
+| `REDIS_URL` | `redis://localhost:6379/0` | Redis connection URL |
+| `MONGO_URI` | `mongodb://localhost:27017` | MongoDB connection URI |
+| `MONGO_DB` | `notifications` | MongoDB database name |
+| `POSTGRES_DSN` | `postgresql://notif:notif@localhost:5432/notif` | PostgreSQL connection DSN |
+| `SERVICE_NAME` | `local` | Logical service identifier |
+| `SERVICE_TOKEN` | `dev-token` | Shared `X-Service-Auth` token for internal/API auth |
+| `WEBHOOK_SECRET` | `dev-secret` | HMAC-SHA256 secret for verifying provider webhooks |
+| `PROVIDER_MODE` | `mock` | `mock` (simulated vendors) or `http` (real HTTP provider calls) |
+| `PROVIDER_TIMEOUT_S` | `10` | Outbound provider HTTP timeout (seconds) |
+| `PROVIDER_RATE_PER_MIN` | `600` | Per-provider outbound rate limit (requests/minute) |
+| `FAILOVER_ENABLED` | `true` | Enable provider failover on delivery errors |
+| `MOCK_FAIL_RATE` | `0.0` | Simulated failure rate (0.0–1.0) in `mock` mode |
+| `RESEND_API_KEY` | *(empty)* | Resend API key (used when `PROVIDER_MODE=http`) |
+| `RESEND_BASE_URL` | `https://api.resend.com` | Resend API base URL |
+| `TWILIO_ACCOUNT_SID` | *(empty)* | Twilio Account SID (used when `PROVIDER_MODE=http`) |
+| `TWILIO_AUTH_TOKEN` | *(empty)* | Twilio Auth Token (used when `PROVIDER_MODE=http`) |
+| `TWILIO_BASE_URL` | `https://api.twilio.com` | Twilio API base URL |
+| `FCM_SERVER_KEY` | *(empty)* | Firebase Cloud Messaging server key (`PROVIDER_MODE=http`) |
+| `FCM_BASE_URL` | `https://fcm.googleapis.com` | FCM API base URL |
+| `IDEMPOTENCY_TTL_S` | `86400` | Idempotency key TTL in Redis (seconds) |
+| `PREFS_CACHE_TTL_S` | `3600` | User preferences cache TTL (seconds) |
+| `TEMPLATE_CACHE_TTL_S` | `21600` | Template cache TTL (seconds) |
+| `WS_CONN_TTL_S` | `300` | WebSocket connection registry TTL (seconds) |
+| `MAX_RETRIES` | `3` | Maximum delivery retry attempts before DLQ |
+| `INGESTION_URL` | `http://localhost:8000` | Ingestion service base URL |
+| `GATEWAY_ID` | `gw-local` | WebSocket gateway instance identifier |
+| `WATERFALL_ESCALATION_S` | `300` | Seconds between waterfall escalation steps |
+
+### Docker Compose Services
+
+`docker-compose.yml` orchestrates 4 infrastructure containers and 11 application services:
+
+- **Infrastructure:** `kafka` (`9092`), `redis` (`6379`), `mongo` (`27017`), `postgres` (`5432`, initialized via `infra/postgres/init.sql`)
+- **HTTP / WS APIs:** `ingestion` (`8000`), `webhook` (`8001`), `ws-gateway` (`8002`)
+- **Workers & Daemons:** `orchestrator`, `worker-email`, `worker-sms`, `worker-push`, `worker-inapp`, `retry-forwarder`, `lifecycle`, `scheduler`
 
 ## Deliberate simplifications vs. the design doc
 
