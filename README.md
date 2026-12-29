@@ -4,6 +4,9 @@ Fault-tolerant notification platform: ingest → enrich → route → deliver ac
 Email, SMS, Push (FCM/APNs), and Live In-App WebSockets. Python 3.13 + FastAPI,
 Apache Kafka (KRaft), Redis, MongoDB, Postgres — all orchestrated with Docker Compose.
 
+
+![notifyflow Architecture](docs/architecture.svg)
+
 ## Architecture
 
 ```
