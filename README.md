@@ -4,30 +4,6 @@ Fault-tolerant notification platform: ingest → enrich → route → deliver ac
 Email, SMS, Push (FCM/APNs), and Live In-App WebSockets. Python 3.13 + FastAPI,
 Apache Kafka (KRaft), Redis, MongoDB, Postgres — all orchestrated with Docker Compose.
 
-![notifyflow Architecture](docs/architecture.svg)
-
-<details>
-<summary>Technical Architecture &amp; Audit Flowchart (Mermaid)</summary>
-
-```mermaid
-flowchart TB
-    subgraph Entry["1. Entry & Interface (Python/Dockerfile)"]
-        UI["requirements.txt, Dockerfile"]
-    end
-    subgraph Core["2. Audited Code Modules"]
-        Logic["Orchestrator, __init__, ChannelWorker"]
-    end
-    subgraph Data["3. State, Assets & Integrations"]
-        Store["FastAPI, PostgreSQL, Redis"]
-        Audit["[AUDIT] No automated test suite detected"]
-    end
-    UI -->|"Invokes / Events"| Logic
-    Logic -->|"Reads / Writes"| Store
-    Logic -.->|"Audit Finding"| Audit
-```
-
-</details>
-
 ## Architecture
 
 ```
